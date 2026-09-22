@@ -11,21 +11,26 @@ export const getStudentsSearchIndex = async () => {
   if (cachedSearchIndex) return cachedSearchIndex
 
   if (!datasetPromise) {
-    datasetPromise = import('../data/students_combined.json')
-      .then((module) => {
-        const data = module.default || module
+    datasetPromise = Promise.all([
+      import('../data/students_practical.json'),
+      import('../data/students_theory.json')
+    ])
+      .then(([practicalModule, theoryModule]) => {
+        const practicalData = practicalModule.default || practicalModule
+        const theoryData = theoryModule.default || theoryModule
         const index = new Map()
 
-        for (let i = 0; i < data.length; i++) {
-          const student = data[i]
+        const addRecordToIndex = (student) => {
           const reg = student['Register Number'] || student.registerNumber
           if (reg !== undefined && reg !== null) {
             const regStr = String(reg).trim().toLowerCase()
             if (regStr) {
-              if (!index.has(regStr)) {
-                index.set(regStr, [])
+              const list = index.get(regStr)
+              if (!list) {
+                index.set(regStr, [student])
+              } else {
+                list.push(student)
               }
-              index.get(regStr).push(student)
             }
           }
 
@@ -33,12 +38,24 @@ export const getStudentsSearchIndex = async () => {
           if (ref !== undefined && ref !== null) {
             const refStr = String(ref).trim().toLowerCase()
             if (refStr && (!reg || String(reg).trim().toLowerCase() !== refStr)) {
-              if (!index.has(refStr)) {
-                index.set(refStr, [])
+              const list = index.get(refStr)
+              if (!list) {
+                index.set(refStr, [student])
+              } else {
+                list.push(student)
               }
-              index.get(refStr).push(student)
             }
           }
+        }
+
+        const pLen = practicalData.length
+        for (let i = 0; i < pLen; i++) {
+          addRecordToIndex(practicalData[i])
+        }
+
+        const tLen = theoryData.length
+        for (let i = 0; i < tLen; i++) {
+          addRecordToIndex(theoryData[i])
         }
 
         cachedSearchIndex = index
