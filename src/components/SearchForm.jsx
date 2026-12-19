@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, memo } from 'react'
 
-function SearchForm({ onSearch, darkMode, toggleDarkMode }) {
+function SearchForm({ onSearch, isSearching = false, darkMode, toggleDarkMode }) {
   const inputRef = useRef(null)
 
   // Load saved rememberMe state
@@ -24,6 +24,7 @@ function SearchForm({ onSearch, darkMode, toggleDarkMode }) {
 
   const handleSubmit = (e) => {
     e.preventDefault()
+    if (isSearching) return
     const regValue = inputRef.current ? inputRef.current.value.trim() : ''
 
     if (!regValue) {
@@ -84,7 +85,7 @@ function SearchForm({ onSearch, darkMode, toggleDarkMode }) {
         <div className="w-full bg-white dark:bg-black rounded-2xl shadow-lg border border-gray-200 dark:border-zinc-700 p-5 sm:p-8 transition-colors duration-300">
           <div className="text-center mb-4 sm:mb-6">
             <div className="inline-flex items-center justify-center mb-3 sm:mb-4">
-              <img src="/logo.svg" alt="ExamTrack Pro Logo" className="w-24 h-24 sm:w-[108px] sm:h-[108px]" />
+              <img src="/logo.svg" alt="ExamTrack Pro Logo" width="108" height="108" decoding="async" className="w-24 h-24 sm:w-[108px] sm:h-[108px]" />
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-black dark:text-white mb-2">
               ExamTrack Pro
@@ -134,12 +135,13 @@ function SearchForm({ onSearch, darkMode, toggleDarkMode }) {
 
             <button
               type="submit"
+              disabled={isSearching}
               className="w-full bg-black dark:bg-white hover:bg-gray-800 dark:hover:bg-gray-200 
                        text-white dark:text-black font-bold py-2.5 sm:py-3 px-6 rounded-xl transition-all duration-200 
                        shadow-lg hover:shadow-xl 
-                       hover:-translate-y-1 active:translate-y-0 text-sm sm:text-base"
+                       hover:-translate-y-1 active:translate-y-0 text-sm sm:text-base disabled:opacity-70 disabled:cursor-wait disabled:hover:translate-y-0"
             >
-              View Schedule
+              {isSearching ? 'Loading Schedule...' : 'View Schedule'}
             </button>
           </form>
         </div>
@@ -158,8 +160,11 @@ function SearchForm({ onSearch, darkMode, toggleDarkMode }) {
             >
               <div className="flex items-center gap-2 flex-1">
                 <img
-                  src="/developer1.png"
+                  src="/developer1.webp"
                   alt="Balasuriya M"
+                  width="32"
+                  height="32"
+                  decoding="async"
                   className="w-8 h-8 rounded-full object-cover border border-gray-200 dark:border-zinc-700"
                 />
                 <div className="text-left">
@@ -182,8 +187,11 @@ function SearchForm({ onSearch, darkMode, toggleDarkMode }) {
             >
               <div className="flex items-center gap-2 flex-1">
                 <img
-                  src="/developer2.jpg"
+                  src="/developer2.webp"
                   alt="Bala Saravanan K"
+                  width="32"
+                  height="32"
+                  decoding="async"
                   className="w-8 h-8 rounded-full object-cover border border-gray-200 dark:border-zinc-700"
                 />
                 <div className="text-left">

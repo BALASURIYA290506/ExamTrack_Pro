@@ -1,98 +1,92 @@
-// Singleton cache for the parsed and indexed dataset
-let datasetPromise = null
-let cachedSearchIndex = null
+const SHARD_COUNT = 64
+
+// In-memory caches to prevent duplicate network fetches and repeated unpacking
+const shardCache = new Map()
+const inFlightShardFetches = new Map()
+const studentCache = new Map()
 
 /**
- * Asynchronously loads and indexes the 22k+ student dataset.
- * Using dynamic import keeps the primary JS bundle tiny and prevents main-thread
- * blocking / GC pauses during initial render and user typing.
+ * Deterministic FNV-1a 32-bit hash mapped to 64 shards ("00" .. "63").
+ * Must stay identical to scripts/build-student-shards.mjs.
  */
-export const getStudentsSearchIndex = async () => {
-  if (cachedSearchIndex) return cachedSearchIndex
-
-  if (!datasetPromise) {
-    datasetPromise = Promise.all([
-      import('../data/students_practical.json'),
-      import('../data/students_theory.json')
-    ])
-      .then(([practicalModule, theoryModule]) => {
-        const practicalData = practicalModule.default || practicalModule
-        const theoryData = theoryModule.default || theoryModule
-        const index = new Map()
-
-        const addRecordToIndex = (student) => {
-          const reg = student['Register Number'] || student.registerNumber
-          if (reg !== undefined && reg !== null) {
-            const regStr = String(reg).trim().toLowerCase()
-            if (regStr) {
-              const list = index.get(regStr)
-              if (!list) {
-                index.set(regStr, [student])
-              } else {
-                list.push(student)
-              }
-            }
-          }
-
-          const ref = student['Reference Number'] || student.referenceNumber
-          if (ref !== undefined && ref !== null) {
-            const refStr = String(ref).trim().toLowerCase()
-            if (refStr && (!reg || String(reg).trim().toLowerCase() !== refStr)) {
-              const list = index.get(refStr)
-              if (!list) {
-                index.set(refStr, [student])
-              } else {
-                list.push(student)
-              }
-            }
-          }
-        }
-
-        const pLen = practicalData.length
-        for (let i = 0; i < pLen; i++) {
-          addRecordToIndex(practicalData[i])
-        }
-
-        const tLen = theoryData.length
-        for (let i = 0; i < tLen; i++) {
-          addRecordToIndex(theoryData[i])
-        }
-
-        cachedSearchIndex = index
-        return cachedSearchIndex
-      })
-      .catch((err) => {
-        console.error('Failed to load students dataset:', err)
-        datasetPromise = null
-        throw err
-      })
+export function getShardId(normalizedReg) {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < normalizedReg.length; i++) {
+    hash ^= normalizedReg.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
   }
-
-  return datasetPromise
+  return String((hash >>> 0) & (SHARD_COUNT - 1)).padStart(2, '0')
 }
 
-// Prefetch dataset during idle time after landing page has fully rendered
-export const prefetchStudentsDataset = () => {
-  if (typeof window !== 'undefined') {
-    if ('requestIdleCallback' in window) {
-      window.requestIdleCallback(() => {
-        getStudentsSearchIndex()
-      }, { timeout: 3000 })
-    } else {
-      setTimeout(() => {
-        getStudentsSearchIndex()
-      }, 1000)
+async function fetchShard(shardId) {
+  if (shardCache.has(shardId)) {
+    return shardCache.get(shardId)
+  }
+
+  if (inFlightShardFetches.has(shardId)) {
+    return inFlightShardFetches.get(shardId)
+  }
+
+  const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/'
+  const url = `${baseUrl}data/shards/${shardId}.json`
+
+  const promise = fetch(url, { headers: { Accept: 'application/json' } })
+    .then(async (res) => {
+      if (!res.ok) {
+        throw new Error(`Failed to load student shard ${shardId} (${res.status})`)
+      }
+      const shard = await res.json()
+      shardCache.set(shardId, shard)
+      return shard
+    })
+    .finally(() => {
+      inFlightShardFetches.delete(shardId)
+    })
+
+  inFlightShardFetches.set(shardId, promise)
+  return promise
+}
+
+function hydrateStudentRecords(shard, entry) {
+  if (!entry || !Array.isArray(entry.e)) return []
+  const subjects = shard.subjects || []
+  const records = new Array(entry.e.length)
+
+  for (let i = 0; i < entry.e.length; i++) {
+    const tuple = entry.e[i]
+    records[i] = {
+      'Student Name': tuple.length > 6 ? tuple[6] : entry.n,
+      'Register Number': entry.r,
+      'Date': tuple[0],
+      'Slot': tuple[1],
+      'Category': tuple[2],
+      'Subject Code': tuple[3],
+      'Subject Name': subjects[tuple[4]] || '',
+      'Room / Hall': tuple[5] || ''
     }
   }
+
+  return records
 }
 
-// Start prefetch after initial paint
-if (typeof window !== 'undefined') {
-  if (document.readyState === 'complete') {
-    prefetchStudentsDataset()
-  } else {
-    window.addEventListener('load', () => {
-      prefetchStudentsDataset()
-    }, { once: true })
+/**
+ * Fetches only the single ~38 KB static JSON shard containing the searched
+ * register number, unpacks its records, and caches the result in memory.
+ * Zero main-thread parsing or indexing occurs on page load or while typing.
+ */
+export async function findStudentRecords(registerNumber) {
+  const key = String(registerNumber || '').trim().toLowerCase()
+  if (!key) return []
+
+  if (studentCache.has(key)) {
+    return studentCache.get(key)
   }
+
+  const shardId = getShardId(key)
+  const shard = await fetchShard(shardId)
+  const entry = shard && shard.students ? shard.students[key] : null
+  const records = hydrateStudentRecords(shard, entry)
+
+  studentCache.set(key, records)
+  return records
 }
