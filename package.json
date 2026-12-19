@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "build:shards": "node scripts/build-student-shards.mjs",
+    "prebuild": "node scripts/build-student-shards.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "import:students": "node scripts/import-students-from-xlsx.mjs"
